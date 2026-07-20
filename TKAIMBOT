@@ -1,0 +1,416 @@
+-- ==============================================================
+-- TK AIM V2 - BẢN GỐC (KHÔNG SILENT AIM, KHÔNG FOV)
+-- Aimbot 360° + Auto Bắn + Tele + Noclip + ESP + Wallhack
+-- Menu chia phần, nút thu gọn 👁️ / 👀
+-- ==============================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+local CoreGui = game:GetService("CoreGui")
+local VirtualInput = game:GetService("VirtualInputManager")
+
+-- Cấu hình
+local aimEnabled = true
+local smoothness = 0.25
+local targetPart = "Head"
+local autoShoot = false
+local autoTele = false
+local noclipEnabled = false
+local espEnabled = false
+local wallhackEnabled = false
+local visibilityCheck = true
+
+local originalCollision = {}
+local originalTransparency = {}
+local tagList = {}
+
+-- ==================== HÀM BẮN ====================
+local function fire()
+    pcall(function()
+        VirtualInput:SendMouseButtonEvent(0, 0, 0, true, game, 0)
+        task.wait(0.05)
+        VirtualInput:SendMouseButtonEvent(0, 0, 0, false, game, 0)
+    end)
+end
+
+-- ==================== NOCLIP ====================
+local function applyNoclip(state)
+    local char = LocalPlayer.Character
+    if not char then return end
+    local function setCollision(part, value)
+        if part:IsA("BasePart") then
+            if not originalCollision[part] then originalCollision[part] = part.CanCollide end
+            part.CanCollide = value
+        end
+    end
+    if state then
+        for _, part in ipairs(char:GetDescendants()) do setCollision(part, false) end
+        local root = char:FindFirstChild("HumanoidRootPart")
+        if root then root.CanCollide = false end
+    else
+        for part, orig in pairs(originalCollision) do
+            if part and part.Parent then part.CanCollide = orig end
+        end
+        originalCollision = {}
+        local root = char:FindFirstChild("HumanoidRootPart")
+        if root and not originalCollision[root] then root.CanCollide = true end
+    end
+end
+
+local function toggleNoclip()
+    noclipEnabled = not noclipEnabled
+    applyNoclip(noclipEnabled)
+    return noclipEnabled
+end
+
+-- ==================== WALLHACK ====================
+local function applyWallhack(state)
+    if state then
+        originalTransparency = {}
+        for _, obj in ipairs(workspace:GetDescendants()) do
+            if obj:IsA("BasePart") and obj.Name ~= "HumanoidRootPart" then
+                local isPlayerPart = false
+                for _, plr in ipairs(Players:GetPlayers()) do
+                    if plr.Character and obj:IsDescendantOf(plr.Character) then
+                        isPlayerPart = true
+                        break
+                    end
+                end
+                if not isPlayerPart then
+                    if not originalTransparency[obj] then originalTransparency[obj] = obj.Transparency end
+                    obj.Transparency = 0.4
+                end
+            end
+        end
+    else
+        for obj, trans in pairs(originalTransparency) do
+            if obj and obj.Parent then pcall(function() obj.Transparency = trans end) end
+        end
+        originalTransparency = {}
+    end
+end
+
+local function toggleWallhack()
+    wallhackEnabled = not wallhackEnabled
+    applyWallhack(wallhackEnabled)
+    return wallhackEnabled
+end
+
+-- ==================== ESP ====================
+local function createTag(player)
+    local char = player.Character
+    if not char then return end
+    local head = char:FindFirstChild("Head")
+    if not head then return end
+    if tagList[player] then tagList[player]:Destroy(); tagList[player] = nil end
+
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "TKNameTag"
+    billboard.Parent = head
+    billboard.Adornee = head
+    billboard.AlwaysOnTop = true
+    billboard.MaxDistance = 500
+    billboard.Size = UDim2.new(0, 200, 0, 50)
+    billboard.StudsOffset = Vector3.new(0, 2.5, 0)
+
+    local bg = Instance.new("Frame")
+    bg.Parent = billboard
+    bg.Size = UDim2.new(1, 0, 1, 0)
+    bg.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
+    bg.BackgroundTransparency = 0.3
+    bg.BorderSizePixel = 0
+    local bgCorner = Instance.new("UICorner")
+    bgCorner.CornerRadius = UDim.new(0, 4)
+    bgCorner.Parent = bg
+
+    local nameLabel = Instance.new("TextLabel")
+    nameLabel.Parent = bg
+    nameLabel.Size = UDim2.new(1, 0, 0.5, 0)
+    nameLabel.Position = UDim2.new(0, 0, 0, 0)
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.Font = Enum.Font.GothamBold
+    nameLabel.Text = player.Name
+    nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    nameLabel.TextSize = 14
+    nameLabel.TextXAlignment = Enum.TextXAlignment.Center
+    nameLabel.TextYAlignment = Enum.TextYAlignment.Bottom
+
+    local infoLabel = Instance.new("TextLabel")
+    infoLabel.Parent = bg
+    infoLabel.Size = UDim2.new(1, 0, 0.5, 0)
+    infoLabel.Position = UDim2.new(0, 0, 0.5, 0)
+    infoLabel.BackgroundTransparency = 1
+    infoLabel.Font = Enum.Font.GothamBold
+    infoLabel.Text = "❤️ 100 | 0m"
+    infoLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+    infoLabel.TextSize = 12
+    infoLabel.TextXAlignment = Enum.TextXAlignment.Center
+    infoLabel.TextYAlignment = Enum.TextYAlignment.Top
+
+    tagList[player] = billboard
+    return billboard
+end
+
+local function updateESP()
+    if not espEnabled then
+        for plr, tag in pairs(tagList) do if tag then tag:Destroy() end end
+        tagList = {}
+        return
+    end
+    local camPos = Camera.CFrame.Position
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr == LocalPlayer then
+            if tagList[plr] then tagList[plr]:Destroy(); tagList[plr] = nil end
+            continue
+        end
+        local char = plr.Character
+        if not char then
+            if tagList[plr] then tagList[plr]:Destroy(); tagList[plr] = nil end
+            continue
+        end
+        local hum = char:FindFirstChild("Humanoid")
+        if not hum or hum.Health <= 0 then
+            if tagList[plr] then tagList[plr]:Destroy(); tagList[plr] = nil end
+            continue
+        end
+        local head = char:FindFirstChild("Head")
+        if not head then
+            if tagList[plr] then tagList[plr]:Destroy(); tagList[plr] = nil end
+            continue
+        end
+        local tag = tagList[plr]
+        if not tag or not tag.Parent then
+            tag = createTag(plr)
+        end
+        if tag then
+            local dist = (head.Position - camPos).Magnitude
+            local health = math.floor(hum.Health)
+            local info = tag:FindFirstChild("Frame")
+            if info then
+                local infoLabel = info:FindFirstChild("TextLabel")
+                if infoLabel then
+                    infoLabel.Text = "❤️ " .. health .. " | " .. math.floor(dist) .. "m"
+                end
+            end
+        end
+    end
+    for plr, tag in pairs(tagList) do
+        if not plr.Parent then tag:Destroy(); tagList[plr] = nil end
+    end
+end
+
+-- ==================== TÌM NGƯỜI GẦN NHẤT ====================
+local function getClosest()
+    local best, bestDist = nil, math.huge
+    local pos = Camera.CFrame.Position
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p == LocalPlayer then continue end
+        local c = p.Character
+        if not c then continue end
+        local h = c:FindFirstChild("Humanoid")
+        if not h or h.Health <= 0 then continue end
+        local part = c:FindFirstChild(targetPart) or c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso")
+        if not part then continue end
+
+        if visibilityCheck then
+            local ray = Ray.new(Camera.CFrame.Position, (part.Position - Camera.CFrame.Position).Unit * 1000)
+            local hit, pos = workspace:FindPartOnRay(ray, Character)
+            if hit and not hit:IsDescendantOf(c) then
+                continue
+            end
+        end
+
+        local d = (part.Position - pos).Magnitude
+        if d < bestDist then
+            bestDist = d
+            best = {player = p, character = c, part = part}
+        end
+    end
+    return best
+end
+
+-- ==================== TELE ====================
+local function teleToFront()
+    local target = getClosest()
+    if not target then
+        print("⚠️ Không có người chơi nào gần.")
+        return false
+    end
+    local root = target.part
+    if not root then return false end
+    local camPos = Camera.CFrame.Position
+    local look = Camera.CFrame.LookVector
+    local telePos = camPos + look * 5
+    telePos = Vector3.new(telePos.X, camPos.Y, telePos.Z)
+    root.CFrame = CFrame.new(telePos)
+    print("✅ Đã tele", target.player.Name, "về trước mặt bạn.")
+    return true
+end
+
+-- ==================== VÒNG LẶP CHÍNH ====================
+RunService.RenderStepped:Connect(function()
+    if aimEnabled then
+        local target = getClosest()
+        if target then
+            local lookAt = CFrame.lookAt(Camera.CFrame.Position, target.part.Position)
+            Camera.CFrame = Camera.CFrame:Lerp(lookAt, smoothness)
+            if autoShoot then fire() end
+        end
+    end
+    if autoTele then teleToFront() end
+    updateESP()
+end)
+
+LocalPlayer.CharacterAdded:Connect(function()
+    if noclipEnabled then task.wait(0.3); applyNoclip(true) end
+end)
+
+-- ==============================================================
+-- MENU CHIA PHẦN (KHÔNG SILENT AIM, KHÔNG FOV)
+-- ==============================================================
+local function createMenu()
+    local screen = Instance.new("ScreenGui")
+    screen.Name = "AimbotMenu"
+    screen.Parent = CoreGui
+    screen.ResetOnSpawn = false
+
+    -- Nút thu gọn
+    local toggleBtn = Instance.new("TextButton")
+    toggleBtn.Parent = screen
+    toggleBtn.BackgroundColor3 = Color3.fromRGB(50, 180, 100)
+    toggleBtn.BorderSizePixel = 0
+    toggleBtn.Position = UDim2.new(0.85, 0, 0.88, 0)
+    toggleBtn.Size = UDim2.new(0, 60, 0, 60)
+    toggleBtn.Font = Enum.Font.GothamBold
+    toggleBtn.Text = "👁️"
+    toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    toggleBtn.TextSize = 28
+    local tCorner = Instance.new("UICorner")
+    tCorner.CornerRadius = UDim.new(0, 30)
+    tCorner.Parent = toggleBtn
+
+    -- Panel
+    local main = Instance.new("Frame")
+    main.Parent = screen
+    main.BackgroundColor3 = Color3.fromRGB(20, 25, 45)
+    main.BackgroundTransparency = 0.15
+    main.BorderSizePixel = 0
+    main.Position = UDim2.new(0.02, 0, 0.1, 0)
+    main.Size = UDim2.new(0, 220, 0, 400)
+    main.Active = true
+    main.Draggable = true
+    main.Visible = false
+
+    -- Tiêu đề
+    local title = Instance.new("TextLabel")
+    title.Parent = main
+    title.BackgroundTransparency = 1
+    title.Position = UDim2.new(0.05, 0, 0.02, 0)
+    title.Size = UDim2.new(0.9, 0, 0, 22)
+    title.Font = Enum.Font.GothamBold
+    title.Text = "🎯 TK AIM V2"
+    title.TextColor3 = Color3.fromRGB(255, 215, 0)
+    title.TextSize = 15
+
+    -- Hàm tạo nút
+    local function makeToggle(text, y, getter, setter, callback)
+        local btn = Instance.new("TextButton")
+        btn.Parent = main
+        btn.BackgroundColor3 = getter() and Color3.fromRGB(30, 200, 80) or Color3.fromRGB(200, 50, 50)
+        btn.BorderSizePixel = 0
+        btn.Position = UDim2.new(0.05, 0, y, 0)
+        btn.Size = UDim2.new(0.9, 0, 0, 28)
+        btn.Font = Enum.Font.GothamBold
+        btn.Text = text .. (getter() and " ✅" or " ❌")
+        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        btn.TextSize = 13
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 6)
+        corner.Parent = btn
+        btn.MouseButton1Click:Connect(function()
+            setter(not getter())
+            btn.Text = text .. (getter() and " ✅" or " ❌")
+            btn.BackgroundColor3 = getter() and Color3.fromRGB(30, 200, 80) or Color3.fromRGB(200, 50, 50)
+            if callback then callback() end
+        end)
+        return btn
+    end
+
+    local function makeAction(text, y, callback)
+        local btn = Instance.new("TextButton")
+        btn.Parent = main
+        btn.BackgroundColor3 = Color3.fromRGB(100, 150, 220)
+        btn.BorderSizePixel = 0
+        btn.Position = UDim2.new(0.05, 0, y, 0)
+        btn.Size = UDim2.new(0.9, 0, 0, 28)
+        btn.Font = Enum.Font.GothamBold
+        btn.Text = text
+        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        btn.TextSize = 13
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 6)
+        corner.Parent = btn
+        btn.MouseButton1Click:Connect(callback)
+        return btn
+    end
+
+    local function makePartButton(y)
+        local btn = Instance.new("TextButton")
+        btn.Parent = main
+        btn.BackgroundColor3 = Color3.fromRGB(200, 150, 50)
+        btn.BorderSizePixel = 0
+        btn.Position = UDim2.new(0.05, 0, y, 0)
+        btn.Size = UDim2.new(0.9, 0, 0, 28)
+        btn.Font = Enum.Font.GothamBold
+        btn.Text = "🎯 " .. targetPart
+        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        btn.TextSize = 13
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 6)
+        corner.Parent = btn
+        btn.MouseButton1Click:Connect(function()
+            targetPart = (targetPart == "Head") and "UpperTorso" or "Head"
+            btn.Text = "🎯 " .. targetPart
+        end)
+        return btn
+    end
+
+    -- XÂY DỰNG MENU
+    local y = 0.10
+    makeToggle("🔵 Aimbot", y, function() return aimEnabled end, function(v) aimEnabled = v end)
+    y = y + 0.09
+    makePartButton(y)
+    y = y + 0.09
+    makeToggle("🔫 Auto Bắn", y, function() return autoShoot end, function(v) autoShoot = v end)
+    y = y + 0.09
+    makeToggle("👁️ Visibility Check", y, function() return visibilityCheck end, function(v) visibilityCheck = v end)
+    y = y + 0.09
+    makeToggle("🏷️ ESP Nametag", y, function() return espEnabled end, function(v) espEnabled = v end)
+    y = y + 0.09
+    makeToggle("🔲 Wallhack", y, function() return wallhackEnabled end, function(v)
+        wallhackEnabled = v
+        applyWallhack(v)
+    end)
+    y = y + 0.09
+    makeAction("📡 Tele 1 lần", y, teleToFront)
+    y = y + 0.09
+    makeToggle("🔄 Auto Tele", y, function() return autoTele end, function(v) autoTele = v end)
+    y = y + 0.09
+    makeToggle("🧱 Noclip", y, function() return noclipEnabled end, function(v)
+        noclipEnabled = v
+        applyNoclip(v)
+    end)
+
+    -- Sự kiện toggle menu
+    toggleBtn.MouseButton1Click:Connect(function()
+        main.Visible = not main.Visible
+        toggleBtn.Text = main.Visible and "👀" or "👁️"
+        toggleBtn.BackgroundColor3 = main.Visible and Color3.fromRGB(200, 50, 50) or Color3.fromRGB(50, 180, 100)
+    end)
+
+    print("✅ TK AIM V2 (bản gốc) đã sẵn sàng. Không Silent Aim, không FOV.")
+end
+
+createMenu()
